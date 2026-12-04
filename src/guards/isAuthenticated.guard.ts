@@ -26,7 +26,9 @@ export class IsAuthenticatedGuard implements CanActivate {
     const request = context.switchToHttp().getRequest();
     const token = request.headers.authorization?.split(' ')[1] || '';
 
-    let user: Awaited<ReturnType<UserService['findUserById']>>;
+    // findByIdSafe et non findUserById : sans quoi le hash bcrypt se
+    // retrouve sur request.user, et donc dans la reponse de GET /auth/me.
+    let user: Awaited<ReturnType<UserService['findByIdSafe']>>;
 
     try {
       if (!token) {
@@ -39,7 +41,7 @@ export class IsAuthenticatedGuard implements CanActivate {
         throw new UnauthorizedException('Wrong token format - missing userId');
       }
 
-      user = await this.userService.findUserById(userId);
+      user = await this.userService.findByIdSafe(userId);
     } catch (error) {
       throw new UnauthorizedException('Invalid token');
     }
