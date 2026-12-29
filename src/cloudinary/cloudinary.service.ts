@@ -4,7 +4,6 @@ import { Readable } from 'stream';
 
 @Injectable()
 export class CloudinaryService {
-
   async uploadAvatar(file: Express.Multer.File): Promise<string> {
     return new Promise<string>((resolve, reject) => {
       const uploadStream = cloudinary.uploader.upload_stream(
@@ -25,5 +24,12 @@ export class CloudinaryService {
 
       Readable.from(file.buffer).pipe(uploadStream);
     });
+  }
+
+  async deleteAvatar(url: string): Promise<void> {
+    const publicId = /\/(avatars\/[^/.]+)/.exec(url)?.[1];
+    if (!publicId) return;
+
+    await cloudinary.uploader.destroy(publicId, { invalidate: true });
   }
 }

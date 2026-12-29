@@ -135,10 +135,9 @@ export class AuthService implements AuthServiceContract {
         name: user.name,
         verifyUrl,
       });
-      this.logger.log(`  ✅ Mail de vérification envoyé à ${email}`);
     } catch (error) {
       this.logger.error(
-        `  🔴 Échec envoi mail de vérif pour ${email}: ${error.message}`,
+        `Mail de vérification non envoyé (user ${user.id}) : ${error.message}`,
       );
     }
 
@@ -149,23 +148,14 @@ export class AuthService implements AuthServiceContract {
   }
 
   async forgotPassword(email: string): Promise<{ message: string }> {
-    this.logger.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
-    this.logger.log(`🔑 forgotPassword() appelé pour: ${email}`);
+    // Même réponse que le compte existe ou non, pour ne rien révéler.
+    const answer = {
+      message:
+        'Si un compte existe avec cet email, un lien de réinitialisation a été envoyé.',
+    };
 
-    this.logger.log(`  → recherche du user en DB…`);
     const user = await this.prisma.user.findUnique({ where: { email } });
-
-    if (!user) {
-      this.logger.warn(`  ⚠️ Aucun compte trouvé pour ${email}`);
-      this.logger.log(`  → on renvoie quand même le message générique (sécu)`);
-      this.logger.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
-      return {
-        message:
-          'Si un compte existe avec cet email, un lien de réinitialisation a été envoyé.',
-      };
-    }
-
-    this.logger.log(`  ✅ User trouvé (id: ${user.id}, name: "${user.name}")`);
+    if (!user) return answer;
 
     const resetToken = crypto.randomBytes(32).toString('hex');
     const tokenHash = crypto
@@ -184,29 +174,19 @@ export class AuthService implements AuthServiceContract {
     });
 
     const resetUrl = this.buildAppLink('reset-password', resetToken);
-    this.logger.log(`  → resetUrl généré (token en clair envoyé par mail)`);
 
     try {
       await this.emailService.sendEmail(email, RESET_PASSWORD_TEMPLATE_ID, {
         name: user.name,
         resetUrl,
       });
-      this.logger.log(`  ✅ Envoi mail OK pour ${email}`);
     } catch (error) {
       this.logger.error(
-        `  🔴 Échec envoi mail pour ${email}: ${error.message}`,
-      );
-      this.logger.error(
-        `  → mais on renvoie quand même le message générique (sécu)`,
+        `Mail de réinitialisation non envoyé (user ${user.id}) : ${error.message}`,
       );
     }
 
-    this.logger.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
-
-    return {
-      message:
-        'Si un compte existe avec cet email, un lien de réinitialisation a été envoyé.',
-    };
+    return answer;
   }
 
   async resetPassword(
@@ -297,7 +277,6 @@ export class AuthService implements AuthServiceContract {
     }
 
     await this.prisma.emailVerificationToken.deleteMany({
-
       where: { userId: user.id },
     });
 

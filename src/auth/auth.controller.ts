@@ -10,6 +10,7 @@ import {
   Res,
   UseGuards,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { Response } from 'express';
 import { ApiBearerAuth, ApiBody, ApiTags } from '@nestjs/swagger';
 import {
@@ -21,6 +22,8 @@ import {
 } from './dto';
 import { AUTH_SERVICE_TOKEN, AuthServiceContract } from './contracts';
 import { IsAuthenticatedGuard } from '../guards';
+
+const MINUTE = 60_000;
 
 @ApiTags('Authentication')
 @Controller({
@@ -41,6 +44,7 @@ export class AuthController {
   }
 
   @Post('/login')
+  @Throttle({ default: { limit: 10, ttl: MINUTE } })
   @ApiBody({
     description: 'login',
     type: LoginDTO,
@@ -62,6 +66,7 @@ export class AuthController {
   }
 
   @Post('/register')
+  @Throttle({ default: { limit: 10, ttl: 10 * MINUTE } })
   @ApiBody({
     description: 'register',
     type: RegisterDTO,
@@ -86,6 +91,7 @@ export class AuthController {
   }
 
   @Post('/forgot-password')
+  @Throttle({ default: { limit: 5, ttl: 10 * MINUTE } })
   @ApiBody({
     description: 'Demande de réinitialisation de mot de passe',
     type: ForgotPasswordDTO,
@@ -106,6 +112,7 @@ export class AuthController {
   }
 
   @Post('/reset-password')
+  @Throttle({ default: { limit: 10, ttl: 10 * MINUTE } })
   @ApiBody({ type: ResetPasswordDTO })
   async resetPassword(
     @Body() body: ResetPasswordDTO,
@@ -143,6 +150,7 @@ export class AuthController {
   }
 
   @Post('/resend-verification-email')
+  @Throttle({ default: { limit: 5, ttl: 10 * MINUTE } })
   @UseGuards(IsAuthenticatedGuard)
   @ApiBearerAuth()
   async resendVerificationEmail(

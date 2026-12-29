@@ -1,5 +1,9 @@
 import { Module } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
 import { ConfigModule } from '@nestjs/config';
+import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { HealthController } from './common/health.controller';
+import { validateEnv } from './common/validate-env';
 import { PrismaModule } from './prisma/prisma.module';
 import { AuthModule } from './auth/auth.module';
 import { JwtConfigModule } from './jwt/jwt.module';
@@ -19,6 +23,11 @@ import { EmailModule } from './email/email.module';
     ConfigModule.forRoot({
       envFilePath: '.env',
       isGlobal: true,
+      validate: validateEnv,
+    }),
+    ThrottlerModule.forRoot({
+      throttlers: [{ ttl: 60_000, limit: 300 }],
+      errorMessage: 'Trop de tentatives. Réessaie dans un instant.',
     }),
     JwtConfigModule,
     PrismaModule,
@@ -34,5 +43,7 @@ import { EmailModule } from './email/email.module';
     CloudinaryModule,
     EmailModule,
   ],
+  controllers: [HealthController],
+  providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
 })
 export class AppModule {}

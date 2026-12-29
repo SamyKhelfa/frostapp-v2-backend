@@ -1,11 +1,12 @@
-import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
-import { User } from '@prisma/client';
+import { HttpException, HttpStatus, Injectable, Logger } from '@nestjs/common';
+import { ParticipantRole, ParticipantStatus, User } from '@prisma/client';
 import {
   PaginatedResult,
   PaginationParams,
 } from 'src/common/interfaces/pagination.interface';
 import { PrismaService } from 'src/prisma/prisma.service';
 import * as bcrypt from 'bcrypt';
+import { CloudinaryService } from '../cloudinary/cloudinary.service';
 
 const userPublicSelect = {
   id: true,
@@ -23,7 +24,12 @@ export type UserPublic = Omit<User, 'password'>;
 
 @Injectable()
 export class UserService {
-  constructor(private prisma: PrismaService) {}
+  private readonly logger = new Logger(UserService.name);
+
+  constructor(
+    private prisma: PrismaService,
+    private cloudinaryService: CloudinaryService,
+  ) {}
 
   findUserById(userId: number): Promise<User | null> {
     if (!userId) {
@@ -123,13 +129,69 @@ export class UserService {
   }
 
   async deleteUser(id: number): Promise<void> {
-    const exists = await this.prisma.user.findUnique({ where: { id } });
+    const user = await this.prisma.user.findUnique({ where: { id } });
 
-    if (!exists) {
+    if (!user) {
       throw new HttpException('User not found', HttpStatus.NOT_FOUND);
     }
 
-    await this.prisma.user.delete({ where: { id } });
+    await this.prisma.$transaction(async (tx) => {
+      const owned = await tx.conversationParticipant.findMany({
+        where: { userId: id, role: ParticipantRole.OWNER },
+        select: { conversationId: true },
+      });
+
+      // Une communauté passe à son plus ancien admin, sinon à son plus ancien
+      // membre. Sans autre membre, elle disparaît avec son propriétaire.
+      for (const { conversationId } of owned) {
+        const others = await tx.conversationParticipant.findMany({
+          where: {
+            conversationId,
+            userId: { not: id },
+            status: ParticipantStatus.ACTIVE,
+          },
+          orderBy: { joinedAt: 'asc' },
+        });
+
+        const heir =
+          others.find(({ role }) => role === ParticipantRole.ADMIN) ??
+          others[0];
+
+        if (heir) {
+          await tx.conversationParticipant.update({
+            where: { id: heir.id },
+            data: { role: ParticipantRole.OWNER },
+          });
+        } else {
+          await tx.conversation.delete({ where: { id: conversationId } });
+        }
+      }
+
+      await tx.user.delete({ where: { id } });
+    });
+
+    if (!user.avatar) return;
+
+    try {
+      await this.cloudinaryService.deleteAvatar(user.avatar);
+    } catch (error) {
+      this.logger.error(`Avatar non supprimé (user ${id}) : ${error.message}`);
+    }
+  }
+
+  async deleteMe(id: number, password: string): Promise<void> {
+    const user = await this.prisma.user.findUnique({ where: { id } });
+
+    if (!user) {
+      throw new HttpException('User not found', HttpStatus.NOT_FOUND);
+    }
+
+    // Pas de 401 ici : l'app le prendrait pour une session expirée.
+    if (!(await bcrypt.compare(password, user.password))) {
+      throw new HttpException('Mot de passe incorrect', HttpStatus.BAD_REQUEST);
+    }
+
+    await this.deleteUser(id);
   }
 
   async changePassword(
@@ -146,8 +208,8 @@ export class UserService {
     const isCorrect = bcrypt.compareSync(currentPassword, user.password);
     if (!isCorrect) {
       throw new HttpException(
-        'Current password is incorrect',
-        HttpStatus.UNAUTHORIZED,
+        'Mot de passe actuel incorrect',
+        HttpStatus.BAD_REQUEST,
       );
     }
 
@@ -168,7 +230,3 @@ export class UserService {
     });
   }
 }
-
-
-
-

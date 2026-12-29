@@ -26,6 +26,7 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { UserRolesEnum } from '@prisma/client';
+import { Throttle } from '@nestjs/throttler';
 import { Response } from 'express';
 import { Roles } from 'src/decorators/roles.decorator';
 import { IsAuthenticatedGuard } from 'src/guards';
@@ -34,6 +35,7 @@ import { SetUserActiveDTO } from './dto/set-user-active.dto';
 import { UserService } from './user.service';
 import { UpdateMeDTO } from './dto/update-me.dto';
 import { ChangePasswordDTO } from './dto/change-password.dto';
+import { DeleteMeDTO } from './dto/delete-me.dto';
 
 @ApiTags('User')
 @Controller({
@@ -155,8 +157,31 @@ export class UserController {
 
   @ApiBearerAuth()
   @UseGuards(IsAuthenticatedGuard)
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @Delete('me')
+  @ApiBody({ type: DeleteMeDTO })
+  async deleteMe(
+    @Req() req: { user: { id: number } },
+    @Body() body: DeleteMeDTO,
+    @Res() res: Response,
+  ) {
+    try {
+      await this.userService.deleteMe(req.user.id, body.password);
+      return res.status(HttpStatus.NO_CONTENT).send();
+    } catch (error) {
+      throw new HttpException(
+        error.message,
+        error?.status || HttpStatus.BAD_REQUEST,
+      );
+    }
+  }
+
+  @ApiBearerAuth()
+  @UseGuards(IsAuthenticatedGuard)
   @Post('me/avatar')
-  @UseInterceptors(FileInterceptor('file'))
+  @UseInterceptors(
+    FileInterceptor('file', { limits: { fileSize: 10 * 1024 * 1024 } }),
+  )
   async uploadAvatar(
     @Req() req: any,
     @UploadedFile() file: Express.Multer.File,
@@ -253,7 +278,7 @@ export class UserController {
   @ApiParam({ name: 'id', example: 1 })
   async deleteUser(
     @Param('id', ParseIntPipe) id: number,
-    @Res() req: { user: { id: number } },
+    @Req() req: { user: { id: number } },
     @Res() res: Response,
   ) {
     try {

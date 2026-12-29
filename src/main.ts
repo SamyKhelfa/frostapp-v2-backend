@@ -1,5 +1,6 @@
 import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
+import { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module';
 import { Logger, ValidationPipe } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
@@ -15,12 +16,18 @@ function allowedOrigins(): string[] {
 }
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule, {
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     cors: {
       origin: allowedOrigins(),
       credentials: true,
     },
   });
+
+  const isProduction = process.env.NODE_ENV === 'production';
+
+  // L'hébergeur place un proxy devant le serveur. Sans ce réglage, tous les
+  // visiteurs auraient la même adresse IP pour la limite de requêtes.
+  if (isProduction) app.set('trust proxy', 1);
 
   app.useGlobalPipes(
     new ValidationPipe({
@@ -32,19 +39,21 @@ async function bootstrap() {
 
   const configService: ConfigService = app.get(ConfigService);
 
-  const PORT = configService.get<number>('PORT');
+  const PORT = configService.get<number>('PORT') ?? 3000;
 
-  const options = new DocumentBuilder()
-    .setTitle('Frost App Server')
-    .setDescription('Welcome to your API')
-    .addServer(`http://localhost:${PORT}`)
-    .addBearerAuth()
-    .build();
+  if (!isProduction) {
+    const options = new DocumentBuilder()
+      .setTitle('Frost App Server')
+      .setDescription('Welcome to your API')
+      .addServer(`http://localhost:${PORT}`)
+      .addBearerAuth()
+      .build();
 
-  const document = SwaggerModule.createDocument(app, options);
-  SwaggerModule.setup('doc', app, document);
+    const document = SwaggerModule.createDocument(app, options);
+    SwaggerModule.setup('doc', app, document);
+  }
 
-  await app.listen(PORT, () => {
+  await app.listen(PORT, '0.0.0.0', () => {
     Logger.log(`Server running on port ${PORT}.`, 'BOOTSTRAP - SERVER STARTED');
   });
 }
