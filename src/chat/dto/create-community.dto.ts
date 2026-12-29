@@ -15,7 +15,9 @@ export class CreateCommunityDTO {
   @MaxLength(60)
   name: string;
 
-  @ApiPropertyOptional({ example: 'Une douche froide par jour pendant un mois' })
+  @ApiPropertyOptional({
+    example: 'Une douche froide par jour pendant un mois',
+  })
   @IsOptional()
   @IsString()
   @MaxLength(300)
